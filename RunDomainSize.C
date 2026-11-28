@@ -31,6 +31,10 @@
 
 namespace dom {
 
+// Trench conductance (referee item B4): edges crossing the trench band have
+// conductance 1/(kTrench * R_sheet) instead of 0 (kTrench = 0: ideal trench, cut).
+double kTrench = 0;
+
 class Solver : public TDecompSparse {
 public: void MaxPivoting() { SetThresholdPivoting(kThresholdPivotingMax); }
 };
@@ -53,8 +57,9 @@ struct Geo {
     }
     double G(int i, int j, int di, int dj) const {
         if (structure == 1) {
-            if (TrenchLine(j) != TrenchLine(j+dj) && !NearPad(i*h)) return 0;
-            if (TrenchLine(i) != TrenchLine(i+di) && !NearPad(j*h)) return 0;
+            double gt = (kTrench > 0) ? 1.0/(kTrench*rsh) : 0.0;
+            if (TrenchLine(j) != TrenchLine(j+dj) && !NearPad(i*h)) return gt;
+            if (TrenchLine(i) != TrenchLine(i+di) && !NearPad(j*h)) return gt;
             return 1.0/rsh;
         }
         if (structure == 2) {
@@ -193,4 +198,21 @@ void RunDomainSize(int nd = 100, int npMax = 7) {
         for (auto &c : cf)
             for (double rin : {0., 50.})
                 dom::Run(NP, nd, c.st, c.rs, rin, c.lab);
+}
+
+// B4: trench with finite conductance. The trench band (one node row, cut on both
+// sides) is crossed through two edges of conductance 1/(k R_sheet) per node row,
+// i.e. a crossing resistance R_cross = 2 k R_sheet h / (p - 2a) along one pixel
+// side (between the electrodes).
+void RunTrenchConductance(int nd = 100, int NP = 3) {
+    const double pp = 500, a = 30, rsh = 1000, h = pp/nd;
+    for (double k : {0., 10000., 1000., 300., 100., 30., 10., 3., 1.}) {
+        dom::kTrench = k;
+        double rc = 2*k*rsh*h/(pp - 2*a);
+        TString lab = (k > 0) ? TString::Format("trench_k%g", k) : TString("trench_ideal");
+        printf("B4 k=%g  R_cross(pixel side)=%.3g Ohm\n", k, rc);
+        for (double rin : {0., 50.}) dom::Run(NP, nd, 1, 0, rin, lab.Data());
+    }
+    dom::kTrench = 0;
+    for (double rin : {0., 50.}) dom::Run(NP, nd, 0, 0, rin, "no_structure");
 }
