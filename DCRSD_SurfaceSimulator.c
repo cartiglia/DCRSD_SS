@@ -479,7 +479,7 @@ public:
                 int closest_pad = -1;
                 for (int r = 0; r < 4; r++) {
                     double ds = std::min(std::abs(x - r*pp), std::abs(y - r*pp));
-                    if (ds <= pp*0.025) is_s = true;
+                    if (ds <= fStripHalfFrac*pp) is_s = true;
                     for (int c = 0; c < 4; c++) {
                         double dp = TMath::Hypot(x - r*pp, y - c*pp);
                         if (dp <= pad_r) fTypeMap[idx] = (r * 4 + c) + 1;
@@ -492,6 +492,12 @@ public:
     }
 
     bool TrenchEnabled() { return fChkTrench && fChkTrench->IsOn(); }
+
+    // Strip half-width as a fraction of the pixel pitch. Default 0.025: strip width
+    // p/20, i.e. 20 squares pad-to-pad.
+    double fStripHalfFrac = 0.025;
+    double StripHalfW() { return fStripHalfFrac*PP(); }
+    double StripSquares() { return 1.0/(2.0*fStripHalfFrac); }
 
     // Trench geometry. Width [um]: fTrenchW if set, otherwise one node pitch of the
     // default grid (PP/100), i.e. a few um as in the FBK sensors. The band covers
@@ -521,6 +527,7 @@ public:
     TString GridTag() {
         TString t = (fNDiv == 100) ? TString("") : TString::Format("_nd%d", fNDiv);
         if (TrenchEnabled() && fTrenchW > 0) t += TString::Format("_tw%.1f", fTrenchW);
+        if (!TrenchEnabled() && std::abs(fStripHalfFrac - 0.025) > 1e-9) t += TString::Format("_sw%.4f", fStripHalfFrac);
         return t;
     }
 
@@ -593,9 +600,9 @@ public:
         double R_sP   = fNumRStripPad->GetNumber();
         double R_sM   = fNumRStripMid->GetNumber();
         double pp          = PP();
-        // Strip width = 2 * (PP*0.025) from GetEdgeConductance threshold
-        double strip_width = 2.0 * 0.025 * pp;   // = 0.05 * pp  (always 20 sq pad-to-pad)
-        double N_sq        = pp / strip_width;    // = 20, independent of PP
+        // Strip width = 2 * StripHalfW() (GetEdgeConductance threshold)
+        double strip_width = 2.0 * fStripHalfFrac * pp;   // default 0.05 * pp (20 sq pad-to-pad)
+        double N_sq        = pp / strip_width;    // default 20, independent of PP
         // Resistance: N_sq/2 squares per half, average resistivity (R_sP+R_sM)/2
         double R_tot       = (N_sq / 2.0) * (R_sP + R_sM);
         TString txt;
@@ -653,7 +660,7 @@ public:
         double gap_pad      = fNumStripGapPad->GetNumber();   // exclusion radius around each electrode
         if (dj == 0) {
             for (int k = 0; k < 4; k++) {
-                if (std::abs(ymid - k*PP()) <= PP()*0.025) {
+                if (std::abs(ymid - k*PP()) <= StripHalfW()) {
                     // Gap at midpoint between electrodes
                     if (gap_half > 0)
                         for (int c = 0; c < 3; c++)
@@ -672,7 +679,7 @@ public:
             }
         } else {
             for (int k = 0; k < 4; k++) {
-                if (std::abs(xmid - k*PP()) <= PP()*0.025) {
+                if (std::abs(xmid - k*PP()) <= StripHalfW()) {
                     // Gap at midpoint between electrodes
                     if (gap_half > 0)
                         for (int c = 0; c < 3; c++)
@@ -704,8 +711,8 @@ public:
         bool is_s = false;
 
         for(int k=0; k<4; k++) {
-            bool on_hstrip = std::abs(y - k*PP()) <= PP()*0.025;
-            bool on_vstrip = std::abs(x - k*PP()) <= PP()*0.025;
+            bool on_hstrip = std::abs(y - k*PP()) <= StripHalfW();
+            bool on_vstrip = std::abs(x - k*PP()) <= StripHalfW();
 
             // Check midpoint gap
             if (on_hstrip && gap_half > 0)
@@ -1205,10 +1212,26 @@ void DoInjectCharge() {
     // The strip is p/20 wide, i.e. 20 squares, so the strip sheet resistance set in
     // the panel is rstripTotal/20 [Ohm/sq] (default 500 Ohm = 25 Ohm/sq). The panel
     // entry is an integer: rstripTotal must be a multiple of 20 Ohm.
+    // Batch helpers (robustness scan): electrode radius and strip-to-electrode gap
+    // (exclusion radius around each electrode centre; call after ConfigureForCheck).
+    void SetStripHalfFrac(double f) {   // strip half-width / pitch (default 0.025)
+        if (std::abs(f - fStripHalfFrac) < 1e-12) return;
+        fStripHalfFrac = f;
+        if (fSolverStatic) { delete fSolverStatic; fSolverStatic = nullptr; }
+        if (fMatrixStatic) { delete fMatrixStatic; fMatrixStatic = nullptr; }
+        if (fSolverTrans)  { delete fSolverTrans;  fSolverTrans  = nullptr; }
+        if (fMatrixTrans)  { delete fMatrixTrans;  fMatrixTrans  = nullptr; }
+        fLastPPStat = -1; fLastPPTrans = -1;
+        fTemplatesReady = false;
+    }
+    void SetPadRadius(double r)   { fNumPadRadius->SetNumber(r); }
+    void SetStripGapPad(double g) { fNumStripGapPad->SetNumber(g); }
+
     void ConfigureForCheck(double pitch, int structure, double rsheet, double thick, double rin, double rstripTotal = 500) {
-        const double rstrip = rstripTotal / 20.0;
+        const double nsq = StripSquares();       // 20 for the default strip width p/20
+        const double rstrip = rstripTotal / nsq;
         if (structure == 2 && std::abs(rstrip - std::round(rstrip)) > 1e-9)
-            printf("WARNING ConfigureForCheck: R_strip total %.1f Ohm is not a multiple of 20 Ohm; sheet resistance rounded to %.0f Ohm/sq\n", rstripTotal, std::round(rstrip));
+            printf("WARNING ConfigureForCheck: R_strip total %.1f Ohm is not a multiple of %.0f Ohm; sheet resistance rounded to %.0f Ohm/sq\n", rstripTotal, nsq, std::round(rstrip));
         fNumPixelPitch->SetNumber(pitch);
         fNumRsheet->SetNumber(rsheet);
         fNumThick->SetNumber(thick);
