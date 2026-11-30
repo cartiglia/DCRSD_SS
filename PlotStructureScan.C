@@ -1,4 +1,4 @@
-// Figures of paper Section 15 from the output of RunStructureScan.C.
+// Figures of paper Section 14 from the output of RunStructureScan.C.
 // Plotting code taken from the original scripts (PlotSummary.C,
 // PlotTemplateGradient.C, PlotTemplateGradientX.C); only file names changed.
 // Usage: root -l -b -q 'PlotStructureScan.C("inDir")'  -> PNGs with the paper's names in inDir

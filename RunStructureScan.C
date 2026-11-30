@@ -1,4 +1,4 @@
-// Comparison of the inter-electrode structures vs R_in (paper Section 15).
+// Comparison of the inter-electrode structures vs R_in (paper Section 14).
 //
 // Five configurations: trench, no structure, resistive strip with total pad-to-pad
 // resistance 500, 1000, 2000 Ohm (strip width p/20 = 20 squares: 25, 50, 100 Ohm/sq). Pitch 500 um, Rsheet = 1000 Ohm/sq,
