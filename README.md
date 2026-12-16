@@ -1,5 +1,7 @@
 # DCRSD_SS — DC-RSD Surface Simulator
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25294742.svg)](https://doi.org/10.5281/zenodo.25294742)
+
 A ROOT-based GUI simulation of signal sharing on **DC-coupled Resistive Silicon
 Detectors (DC-RSD)** with a 4×4 pixel layout and optional resistive strips.
 
@@ -63,7 +65,14 @@ see the header of each file for parameters and usage.
 
 ## Citation
 
-If you use DCRSD_SS in your work, please cite it (see `CITATION.cff`).
+If you use DCRSD_SS in your work, please cite it:
+
+N. Cartiglia, *DCRSD_SS: a simulator for signal sharing on DC-coupled
+Resistive Silicon Detectors*,
+[doi:10.5281/zenodo.25294742](https://doi.org/10.5281/zenodo.25294742)
+(all versions; v1.0: [doi:10.5281/zenodo.25294743](https://doi.org/10.5281/zenodo.25294743)).
+
+See also `CITATION.cff`.
 
 ## License
 

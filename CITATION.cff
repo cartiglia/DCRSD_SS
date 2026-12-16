@@ -5,6 +5,14 @@ abstract: "ROOT-based GUI simulation of signal sharing on DC-coupled Resistive S
 type: software
 version: "1.0"
 license: MIT
+doi: "10.5281/zenodo.25294742"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25294742"
+    description: "Concept DOI (all versions, resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.25294743"
+    description: "Version 1.0"
 repository-code: "https://github.com/cartiglia/DCRSD_SS"
 keywords:
   - Resistive Silicon Detector
