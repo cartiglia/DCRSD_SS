@@ -1,0 +1,16 @@
+PP=1000
+Rsheet=1500
+RStripPad=25
+RStripMid=25
+StripGap=0
+StripGapPad=0
+Rin=50
+PadRadius=100
+Trench=1
+Noise=0.018
+ScanStep=50
+Threshold=5
+Thick=50
+Dur=2
+RecoEvents=5000
+Landau=0

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use DCRSD_SS in your work, please cite it as below."
+title: "DCRSD_SS: a simulator for signal sharing on DC-coupled Resistive Silicon Detectors"
+abstract: "ROOT-based GUI simulation of signal sharing on DC-coupled Resistive Silicon Detectors (DC-RSD) with a 4x4 pixel layout and optional resistive strips: resistive-network (KCL) solver, charge-sharing templates, chi2 position reconstruction, resolution maps, inter-electrode resistance and signal leakage."
+type: software
+version: "1.0"
+license: MIT
+repository-code: "https://github.com/cartiglia/DCRSD_SS"
+keywords:
+  - Resistive Silicon Detector
+  - RSD
+  - charge sharing
+  - position resolution
+  - ROOT
+authors:
+  - family-names: Cartiglia
+    given-names: Nicolo
+    affiliation: "INFN Torino"

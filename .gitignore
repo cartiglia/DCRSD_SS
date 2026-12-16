@@ -2,3 +2,5 @@ rsd_cache/
 *_C.d
 *_C.so
 *_C_ACLiC_dict_rdict.pcm
+template_cache/
+.DS_Store
