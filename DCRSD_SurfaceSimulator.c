@@ -1227,6 +1227,120 @@ void DoInjectCharge() {
     void SetPadRadius(double r)   { fNumPadRadius->SetNumber(r); }
     void SetStripGapPad(double g) { fNumStripGapPad->SetNumber(g); }
 
+    // Small-signal (AC) input admittance of electrode padDrive, Y = G + j*omega*C, at
+    // frequency f [Hz]: the impedance seen by its amplifier looking into the sensor.
+    // Network: the static KCL matrix M (all the other electrodes to ground through
+    // R_in, GUI value) plus the node capacitance to the back plane, C_node =
+    // eps0*epsSi*h^2/d (as in TransientHit). The R_in of padDrive is removed and a unit
+    // current is injected at its centre: Z = V(padDrive), Y = 1/Z.
+    // (M + j*omega*C) V = B is solved as the real symmetric system
+    //   [ M   -wC ] [Vr]   [ Br]
+    //   [ -wC -M  ] [Vi] = [-Bi]
+    // Requires R_in > 0. Returns false if the solution fails.
+    bool ACAdmittance(int padDrive, double f, double &G, double &C) {
+        if (fNumRin->GetNumber() <= 0) { printf("ACAdmittance: R_in must be > 0\n"); return false; }
+        GetSolver(false);                       // type maps for the current geometry
+        TMatrixDSparse M(nTot, nTot);
+        BuildMatrix(M, false, 0.0);
+        const int c0 = PadCenterNode(padDrive);
+        const double Rin = fNumRin->GetNumber();
+        const double Cn = eps0*epsSi*(Pitch()*1e-6)*(Pitch()*1e-6)/(fNumThick->GetNumber()*1e-6);
+        const double wC = 2*TMath::Pi()*f*Cn;
+        const Int_t *rows = M.GetRowIndexArray(), *cols = M.GetColIndexArray();
+        const Double_t *vals = M.GetMatrixArray();
+        std::vector<Int_t> ri, ci; std::vector<Double_t> vv;
+        const int nnz = M.NonZeros();
+        ri.reserve(2*nnz + 2*nTot); ci.reserve(2*nnz + 2*nTot); vv.reserve(2*nnz + 2*nTot);
+        for (int r = 0; r < nTot; r++)
+            for (int k = rows[r]; k < rows[r+1]; k++) {
+                double v = vals[k];
+                if (r == c0 && cols[k] == c0) v -= 1.0/Rin;        // remove the R_in of padDrive
+                ri.push_back(r);        ci.push_back(cols[k]);        vv.push_back(v);
+                ri.push_back(r + nTot); ci.push_back(cols[k] + nTot); vv.push_back(-v);
+            }
+        for (int r = 0; r < nTot; r++) {
+            ri.push_back(r);        ci.push_back(r + nTot); vv.push_back(-wC);
+            ri.push_back(r + nTot); ci.push_back(r);        vv.push_back(-wC);
+        }
+        TMatrixDSparse A(0, 2*nTot - 1, 0, 2*nTot - 1);
+        A.SetMatrixArray(vv.size(), ri.data(), ci.data(), vv.data());
+        RSDSparseSolver solver; solver.SetMatrix(A); solver.MaxPivoting();
+        if (!solver.Decompose()) return false;
+        TVectorD B(2*nTot); B.Zero(); B(c0) = 1.0;
+        bool ok; TVectorD V = solver.Solve(B, ok);
+        if (!ok) return false;
+        const double zr = V(c0), zi = V(c0 + nTot), z2 = zr*zr + zi*zi;
+        G = zr/z2;                                // Y = 1/Z = (zr - j zi)/|Z|^2
+        C = -zi/z2/(2*TMath::Pi()*f);
+        return true;
+    }
+
+    // Calibration injection at frequency f [Hz]: all 16 electrodes connected to ground
+    // through R_in (GUI value, > 0); a unit AC current is injected at the centre of each
+    // pad in padsDrive. For each injection, curRe/curIm[d][k] (k = 1..16) is the complex
+    // current into the amplifier of electrode k, I_k = V(centre of k)/R_in; the current
+    // not collected by the 16 amplifiers flows to the back plane. One decomposition per call.
+    bool ACPadCurrents(const std::vector<int> &padsDrive, double f,
+                       std::vector<std::vector<double>> &curRe, std::vector<std::vector<double>> &curIm) {
+        const double Rin = fNumRin->GetNumber();
+        if (Rin <= 0) { printf("ACPadCurrents: R_in must be > 0\n"); return false; }
+        GetSolver(false);
+        TMatrixDSparse M(nTot, nTot);
+        BuildMatrix(M, false, 0.0);
+        const double Cn = eps0*epsSi*(Pitch()*1e-6)*(Pitch()*1e-6)/(fNumThick->GetNumber()*1e-6);
+        const double wC = 2*TMath::Pi()*f*Cn;
+        const Int_t *rows = M.GetRowIndexArray(), *cols = M.GetColIndexArray();
+        const Double_t *vals = M.GetMatrixArray();
+        std::vector<Int_t> ri, ci; std::vector<Double_t> vv;
+        for (int r = 0; r < nTot; r++)
+            for (int k = rows[r]; k < rows[r+1]; k++) {
+                ri.push_back(r);        ci.push_back(cols[k]);        vv.push_back(vals[k]);
+                ri.push_back(r + nTot); ci.push_back(cols[k] + nTot); vv.push_back(-vals[k]);
+            }
+        for (int r = 0; r < nTot; r++) {
+            ri.push_back(r);        ci.push_back(r + nTot); vv.push_back(-wC);
+            ri.push_back(r + nTot); ci.push_back(r);        vv.push_back(-wC);
+        }
+        TMatrixDSparse A(0, 2*nTot - 1, 0, 2*nTot - 1);
+        A.SetMatrixArray(vv.size(), ri.data(), ci.data(), vv.data());
+        RSDSparseSolver solver; solver.SetMatrix(A); solver.MaxPivoting();
+        if (!solver.Decompose()) return false;
+        curRe.assign(padsDrive.size(), std::vector<double>(17, 0.0));
+        curIm.assign(padsDrive.size(), std::vector<double>(17, 0.0));
+        for (size_t d = 0; d < padsDrive.size(); d++) {
+            TVectorD B(2*nTot); B.Zero(); B(PadCenterNode(padsDrive[d])) = 1.0;
+            bool ok; TVectorD V = solver.Solve(B, ok);
+            if (!ok) return false;
+            for (int k = 1; k <= 16; k++) {
+                const int c = PadCenterNode(k);
+                curRe[d][k] = V(c)/Rin; curIm[d][k] = V(c + nTot)/Rin;
+            }
+        }
+        return true;
+    }
+
+    // Low-frequency limit of the capacitance of padDrive from the static solution:
+    // C0 = sum_nodes C_node * phi^2, phi = V/V(padDrive) with the R_in of padDrive removed
+    // and the other electrodes to ground through R_in (first order in omega of Im Y/omega;
+    // the weight is phi^2, not phi, because the current of the capacitance at node i
+    // reaches padDrive with the transfer factor phi_i). Also returns G0 = 1/V(padDrive).
+    bool StaticCapacitance(int padDrive, double &G0, double &C0) {
+        GetSolver(false);
+        TMatrixDSparse M(nTot, nTot);
+        BuildMatrix(M, false, 0.0);
+        const int c0 = PadCenterNode(padDrive);
+        M(c0, c0) = M(c0, c0) - 1.0/fNumRin->GetNumber();
+        RSDSparseSolver solver; solver.SetMatrix(M); solver.MaxPivoting();
+        if (!solver.Decompose()) return false;
+        TVectorD B(nTot); B.Zero(); B(c0) = 1.0;
+        bool ok; TVectorD V = solver.Solve(B, ok);
+        if (!ok) return false;
+        const double Cn = eps0*epsSi*(Pitch()*1e-6)*(Pitch()*1e-6)/(fNumThick->GetNumber()*1e-6);
+        double s = 0; for (int i = 0; i < nTot; i++) s += V(i)*V(i);
+        G0 = 1.0/V(c0); C0 = Cn*s/(V(c0)*V(c0));
+        return true;
+    }
+
     void ConfigureForCheck(double pitch, int structure, double rsheet, double thick, double rin, double rstripTotal = 500) {
         const double nsq = StripSquares();       // 20 for the default strip width p/20
         const double rstrip = rstripTotal / nsq;
@@ -1981,7 +2095,11 @@ void DoSharingTemplates() {
     hResMap->SetMaximum(30);
 
 
-    // X projection: RMS(errX) vs X_true, integrated over Y, with error bars = RMS/sqrt(2N)
+    // X projection: RMS(errX) vs X_true, integrated over a central Y band
+    // (0.2*PP to 0.8*PP) only, excluding the pixel edges in Y, with error
+    // bars = RMS/sqrt(2N). The band limits are marked on Panel 2 (hResMap).
+    double yBandLo = 0.2 * PP();
+    double yBandHi = 0.8 * PP();
     TH1D *hProjX = new TH1D("hProjXReco",
         Form("X Resolution vs X_{true} (Noise=%.1f);X_{true} [#mum];RMS #DeltaX [#mum]", noise),
         hSumE2->GetNbinsX(), 0, PP());
@@ -1989,6 +2107,8 @@ void DoSharingTemplates() {
     for (int bx = 1; bx <= hSumE2->GetNbinsX(); bx++) {
         double sumE2_x = 0, cnt_x = 0;
         for (int by = 1; by <= hSumE2->GetNbinsY(); by++) {
+            double yc = hSumE2->GetYaxis()->GetBinCenter(by);
+            if (yc < yBandLo || yc > yBandHi) continue;
             sumE2_x += hSumE2->GetBinContent(bx, by);
             cnt_x   += hCnt->GetBinContent(bx, by);
         }
@@ -2007,11 +2127,20 @@ void DoSharingTemplates() {
     hRecMap->Draw("COLZ");
     hRecMap->GetXaxis()->SetNdivisions(5, kFALSE);
 
-    // Panel 2: 2D RMS resolution map
+    // Panel 2: 2D RMS resolution map, with dashed lines marking the Y band
+    // (0.2*PP to 0.8*PP) used for the Panel 3 projection
     cReco->cd(2);
     gPad->SetRightMargin(0.15);
     hResMap->Draw("COLZ");
     hResMap->GetXaxis()->SetNdivisions(5, kFALSE);
+    {
+        TLine *lYlo = new TLine(0, yBandLo, PP(), yBandLo);
+        TLine *lYhi = new TLine(0, yBandHi, PP(), yBandHi);
+        for (TLine *l : {lYlo, lYhi}) {
+            l->SetLineStyle(2); l->SetLineWidth(2); l->SetLineColor(kBlack);
+            l->Draw();
+        }
+    }
 
     // Panel 3: RMS(errX) vs X_true with error bars = RMS/sqrt(2N)
     cReco->cd(3); gPad->SetGrid();
